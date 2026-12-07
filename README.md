@@ -1,40 +1,62 @@
-# Shorty — Ruby
+## Exposing the server with ngrok
 
-Minimal personal URL shortener. Ruby 3.3+, WEBrick, JSON persistence. No framework.
+To generate publicly accessible short URLs, you need to expose
+your local server to the internet. We use ngrok for this purpose.
 
-## Run
+### Installing ngrok
 
-```sh
-bundle install
-export API_TOKEN=$(ruby -rsecurerandom -e 'puts SecureRandom.hex(32)')
+1. Create a free account at [ngrok.com](https://ngrok.com/).
+
+2. Install ngrok using Homebrew:
+
+   ```bash
+   brew install ngrok
+   ```
+
+3. Configure your authentication token, available in the
+   [ngrok dashboard](https://dashboard.ngrok.com/):
+
+   ```bash
+   ngrok config add-authtoken YOUR_NGROK_TOKEN
+   ```
+
+### Starting the tunnel
+
+Expose the local server on port 4567:
+
+```bash
+ngrok http 4567
+```
+
+Ngrok will provide a public HTTPS URL, for example:
+
+```text
+https://your-domain.ngrok-free.app
+```
+
+### Starting the Ruby server
+
+Set the public URL provided by ngrok as the `BASE_URL`
+environment variable:
+
+```bash
+export BASE_URL="https://your-domain.ngrok-free.app"
+export API_TOKEN="your-secure-api-token"
+
 bundle exec ruby server.rb
 ```
 
-In another terminal, use the same API_TOKEN value:
+The server will now generate publicly accessible short URLs
+instead of localhost URLs.
 
-```sh
-curl -X POST http://localhost:4567/links \
-  -H "Authorization: Bearer $API_TOKEN" \
-  -H 'Content-Type: application/json' \
-  -d '{"url":"https://example.com/?q=hello"}'
-```
+### Important considerations
 
-Open the returned short_url or inspect it with `curl -i SHORT_URL` (GET).
+- Ngrok is optional for local development.
+- Both ngrok and the Ruby server must remain running for
+  public short URLs to work.
+- Always use a secure API token when exposing the server.
+- Keep the same public domain to preserve existing short URLs.
+- The ngrok free plan may display a browser warning page.
 
-## ngrok
-
-Run `ngrok http 4567` in another terminal. Restart Ruby with `BASE_URL=https://YOUR-NGROK-HOST` and the same API_TOKEN. Use a stable hostname to keep links working. The server binds only to loopback. Keep the token private.
-
-## Contract
-
-- POST /links: authenticated JSON {url}; returns 201 with code and short_url. Duplicate URLs reuse the same code.
-- GET /:code: public 302 redirect, or 404.
-- GET /health: public 200.
-
-## Tests
-
-`ruby test/link_store_test.rb` (requires minitest, normally available with Ruby 3.3).
-
-## Limits
-
-16 KiB original URL limit; upstream HTTP header limits and browsers may impose smaller limits. JSON file is rewritten atomically for each new link; use a single server process and back up data/links.json. No URL cleaning, expiry, history endpoint, or Safari extension yet. Do not shorten sensitive/private URLs: anyone with a short link can access its destination. The body size check occurs after WEBrick reads the body; use upstream request limits if publicly deploying. No production load testing performed.
+For more information, visit the
+[official ngrok documentation](https://ngrok.com/docs/).
