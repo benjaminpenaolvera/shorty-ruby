@@ -1,2 +1,13 @@
+# Environment variables
 .env
-data/links.json
+.env.*
+!.env.example
+
+# Local storage
+/data/links.json
+
+# Logs
+*.log
+
+# macOS
+.DS_Store

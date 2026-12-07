@@ -1,0 +1,100 @@
+#!/usr/bin/env bash
+
+set -euo pipefail
+
+cd "$(dirname "$0")/.."
+
+# Load environment variables
+if [[ -f .env ]]; then
+  set -a
+  source .env
+  set +a
+fi
+
+PORT=4567
+NGROK_PID=""
+RUBY_PID=""
+
+# Stop services on exit
+cleanup() {
+  echo ""
+  echo "Stopping Shorty..."
+
+  [[ -z "$RUBY_PID" ]] || kill "$RUBY_PID" 2>/dev/null || true
+  [[ -z "$NGROK_PID" ]] || kill "$NGROK_PID" 2>/dev/null || true
+}
+
+trap cleanup EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
+
+# Check dependencies
+for cmd in ruby bundle ngrok curl jq; do
+  if ! command -v "$cmd" >/dev/null 2>&1; then
+    echo "Missing dependency: $cmd"
+    exit 1
+  fi
+done
+
+# Validate API token
+if [[ -z "${API_TOKEN:-}" ]]; then
+  echo "Missing API_TOKEN in .env"
+  exit 1
+fi
+
+# Check existing ngrok sessions
+if curl -fsS http://127.0.0.1:4040/api/tunnels >/dev/null 2>&1; then
+  echo "An ngrok session is already running."
+  exit 1
+fi
+
+# Start ngrok
+echo "Starting ngrok..."
+
+ngrok http "$PORT" --log=stdout > /tmp/shorty-ngrok.log 2>&1 &
+NGROK_PID=$!
+
+# Retrieve public URL
+echo "Waiting for public URL..."
+
+BASE_URL=""
+
+for ((i=0; i<30; i++)); do
+  BASE_URL=$(
+    curl -fsS http://127.0.0.1:4040/api/tunnels 2>/dev/null |
+      jq -r '[.tunnels[].public_url |
+        select(startswith("https://"))][0] // empty'
+  ) || true
+
+  [[ -z "$BASE_URL" ]] || break
+
+  if ! kill -0 "$NGROK_PID" 2>/dev/null; then
+    echo "ngrok stopped unexpectedly."
+    exit 1
+  fi
+
+  sleep 1
+done
+
+if [[ -z "$BASE_URL" ]]; then
+  echo "Failed to retrieve ngrok public URL."
+  echo "Check /tmp/shorty-ngrok.log"
+  exit 1
+fi
+
+export BASE_URL
+
+echo "Public URL: $BASE_URL"
+echo "Starting Ruby server..."
+
+bundle exec ruby server.rb &
+RUBY_PID=$!
+
+# Keep both services running
+while kill -0 "$RUBY_PID" 2>/dev/null &&
+      kill -0 "$NGROK_PID" 2>/dev/null; do
+  sleep 1
+done
+
+echo "A service stopped unexpectedly."
+exit 1
